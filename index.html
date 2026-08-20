@@ -998,24 +998,41 @@ function renderJournal(kelas, nama, guru, rows, loadFailed){
         </table>
       </div>
       <div class="journal-actions">
+        <button class="btn outline" id="editBtn" ${loadFailed?'disabled':''}>✏️ Edit</button>
         <button class="btn outline" id="addRowBtn" ${loadFailed?'disabled':''}>+ Tambah baris</button>
         <button class="btn primary" id="saveBtn" ${loadFailed?'disabled title="Muat ulang jurnal dulu sebelum menyimpan"':''}>Simpan</button>
         <button class="btn gold" id="printBtn">🖨️ Cetak Jurnal</button>
         <button class="btn outline" id="excelBtn">⬇ Unduh Excel</button>
         <span class="save-status" id="saveStatus"></span>
+        <span class="lock-status" id="lockStatus" style="margin-left:6px;font-size:.85em;opacity:.8;"></span>
       </div>
     </div>
   </div>`;
+
+  // Field terkunci (read-only) secara default supaya tidak ada yang iseng
+  // ubah data orang lain. Harus klik "✏️ Edit" dulu untuk membuka kuncinya,
+  // dan otomatis terkunci lagi setelah data disimpan.
+  let isLocked = !loadFailed;
+  function updateLockUI(){
+    const editBtn = document.getElementById('editBtn');
+    const addBtn = document.getElementById('addRowBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const lockStatus = document.getElementById('lockStatus');
+    if(editBtn) editBtn.textContent = isLocked ? '✏️ Edit' : '🔓 Sedang Diedit';
+    if(addBtn && !loadFailed) addBtn.disabled = isLocked;
+    if(saveBtn && !loadFailed) saveBtn.disabled = isLocked;
+    if(lockStatus) lockStatus.textContent = isLocked ? '🔒 Terkunci' : '';
+  }
 
   const tbody = document.getElementById('jtbody');
   function draw(){
     tbody.innerHTML = rows.map((r,i)=>`
       <tr>
         <td class="no">${i+1}</td>
-        <td><input type="date" data-i="${i}" data-f="tanggal" value="${r.tanggal||''}"></td>
-        <td><select data-i="${i}" data-f="surah">${surahOptionsHtml(kelas, r.surah||'')}</select></td>
-        <td><input data-i="${i}" data-f="batas" value="${r.batas||''}" placeholder="Ayat ... - ..."></td>
-        <td><input data-i="${i}" data-f="ket" value="${r.ket||''}"></td>
+        <td><input type="date" data-i="${i}" data-f="tanggal" value="${r.tanggal||''}" ${isLocked?'disabled':''}></td>
+        <td><select data-i="${i}" data-f="surah" ${isLocked?'disabled':''}>${surahOptionsHtml(kelas, r.surah||'')}</select></td>
+        <td><input data-i="${i}" data-f="batas" value="${r.batas||''}" placeholder="Ayat ... - ..." ${isLocked?'disabled':''}></td>
+        <td><input data-i="${i}" data-f="ket" value="${r.ket||''}" ${isLocked?'disabled':''}></td>
         <td class="rm">${isAdminMode ? `<button title="Hapus baris (mode admin)" data-i="${i}">✕</button>` : ''}</td>
       </tr>`).join('');
     tbody.querySelectorAll('input').forEach(inp=>{
@@ -1060,17 +1077,31 @@ function renderJournal(kelas, nama, guru, rows, loadFailed){
     });
   }
   draw();
+  updateLockUI();
 
+  document.getElementById('editBtn').addEventListener('click', ()=>{
+    if(loadFailed) return;
+    isLocked = !isLocked;
+    draw();
+    updateLockUI();
+  });
   document.getElementById('addRowBtn').addEventListener('click', ()=>{
+    if(isLocked) return;
     rows.push({tanggal:todayISO(),surah:'',batas:'',ket:''});
     draw();
   });
   document.getElementById('saveBtn').addEventListener('click', async ()=>{
+    if(isLocked) return;
     const status = document.getElementById('saveStatus');
     status.textContent = 'Menyimpan...';
     try{
       await storageSet('jurnal:'+key, JSON.stringify(rows));
       status.textContent = 'Tersimpan ✓';
+      // Otomatis terkunci lagi setelah berhasil simpan, supaya tidak ada
+      // yang iseng ubah data lagi tanpa sengaja klik Edit dulu.
+      isLocked = true;
+      draw();
+      updateLockUI();
     }catch(e){ status.textContent = 'Gagal menyimpan'; }
     setTimeout(()=>status.textContent='', 2500);
   });
